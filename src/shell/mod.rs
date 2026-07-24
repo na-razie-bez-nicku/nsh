@@ -190,7 +190,7 @@ fn execute(
                     }
                 } else {
                     let res = match std::fs::read_dir(
-                        current_dir.to_str().unwrap().to_owned() + &args[1].clone(),
+                        current_dir.to_str().unwrap().to_owned() + "/" + &args[1].clone(),
                     ) {
                         Err(error) => {
                             println!("{}", error);
