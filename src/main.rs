@@ -1,9 +1,9 @@
-use colored::{Color, Colorize};
+use colored::Colorize;
 use console::{Key::Unknown, Term};
 use nix::sys::signal::{SigHandler, Signal, signal};
 use std::{
     collections::HashMap,
-    io::{Read, Write, stdin, stdout},
+    io::{Write, stdout},
 };
 use users::{get_current_uid, get_user_by_uid, os::unix::UserExt};
 
@@ -28,6 +28,8 @@ fn main() {
 
     let mut last_exitcode = 0;
 
+    let mut env: HashMap<String, String> = HashMap::new();
+
     let mut buf: String = String::new();
 
     let mut history = match std::fs::read_to_string(
@@ -36,6 +38,23 @@ fn main() {
         Err(_) => Vec::new(),
         Ok(content) => content.split("\n").map(String::from).collect(),
     };
+
+    let nsh_rc =
+        match std::fs::read_to_string(user.home_dir().to_str().unwrap().to_owned() + "/.nshrc") {
+            Err(_) => {
+                std::fs::write(
+                    user.home_dir().to_str().unwrap().to_owned() + "/.nshrc",
+                    String::new(),
+                )
+                .unwrap();
+                String::new()
+            }
+            Ok(content) => content,
+        };
+
+    nsh_rc.lines().for_each(|line| {
+        shell::handle_command(line, &mut aliases, &mut current_dir, &mut env);
+    });
 
     loop {
         directory = String::from(current_dir.to_str().unwrap());
@@ -196,7 +215,7 @@ fn main() {
 
         buf = String::from(buf.trim_end_matches('\n'));
 
-        last_exitcode = shell::handle_command(&buf, &mut aliases, &mut current_dir);
+        last_exitcode = shell::handle_command(&buf, &mut aliases, &mut current_dir, &mut env);
 
         buf.clear();
     }

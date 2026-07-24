@@ -93,9 +93,10 @@ fn out_print(cmd: &mut CommandStruct, text: String, current_dir: &mut PathBuf) {
 
 fn execute(
     mut cmd: CommandStruct,
-    additional_env: HashMap<String, String>,
+    program_env: HashMap<String, String>,
     aliases: &mut HashMap<String, String>,
     current_dir: &mut PathBuf,
+    system_env: &mut HashMap<String, String>,
 ) -> i32 {
     let args = cmd.args.clone();
 
@@ -270,6 +271,35 @@ fn execute(
         //     print!("{esc}[2J{esc}[1;1H", esc = 27 as char);
         //     0
         // }
+        "export" => {
+            if args.len() < 2 {
+                println!("nsh: export: not enough arguments");
+                return -1;
+            }
+
+            if system_env.contains_key(&args[1]) {
+                system_env.remove(&args[1]);
+            }
+
+            system_env.insert(
+                args[1].clone(),
+                args.get(2).unwrap_or(&String::new()).clone(),
+            );
+
+            0
+        }
+        "unset" => {
+            if args.len() < 2 {
+                println!("nsh: unset: not enough arguments");
+                return -1;
+            }
+
+            if system_env.contains_key(&args[1]) {
+                system_env.remove(&args[1]);
+            }
+
+            0
+        }
         _ => {
             unsafe {
                 return if cmd.stdout == Redirect::Console {
@@ -278,6 +308,7 @@ fn execute(
                         .stdin(Stdio::inherit())
                         .stdout(Stdio::inherit())
                         .stderr(Stdio::inherit())
+                        .envs(program_env)
                         .pre_exec(|| {
                             signal(Signal::SIGINT, SigHandler::SigDfl).unwrap();
                             Ok(())
@@ -302,6 +333,7 @@ fn execute(
                         .stdin(Stdio::inherit())
                         .stdout(Stdio::piped())
                         .stderr(Stdio::piped())
+                        .envs(program_env)
                         .pre_exec(|| {
                             signal(Signal::SIGINT, SigHandler::SigDfl).unwrap();
                             Ok(())
@@ -438,15 +470,14 @@ pub fn handle_command(
     text: &str,
     aliases: &mut HashMap<String, String>,
     current_dir: &mut PathBuf,
+    mut env: &mut HashMap<String, String>,
 ) -> i32 {
-    let mut i = 0;
-
     let tokens: Vec<Token> = match tokenize(text) {
         Err(error) => return error,
         Ok(tokens) => tokens,
     };
 
-    let mut env: HashMap<String, String> = HashMap::new();
+    let mut env_overrides: HashMap<String, String> = env.clone();
 
     // let mut to_tokenize = String::new();
 
@@ -483,20 +514,54 @@ pub fn handle_command(
 
     for token in tokens {
         if token.0 == TokenType::CmdArgs {
-            if let Some(alias) = aliases.get(&token.1) {
-                let toks = match tokenize(alias) {
-                    Err(error) => return error,
-                    Ok(tokens) => tokens,
-                };
+            match token.1.find("=") {
+                None => {
+                    if let Some(alias) = aliases.get(&token.1) {
+                        let toks = match tokenize(alias) {
+                            Err(error) => return error,
+                            Ok(tokens) => tokens,
+                        };
 
-                for tok in toks {
-                    aliased_tokens.push(tok);
+                        for tok in toks {
+                            aliased_tokens.push(tok);
+                        }
+                    } else {
+                        aliased_tokens.push(token);
+                    }
                 }
-            } else {
-                aliased_tokens.push(token);
-            }
+                Some(index) => {
+                    let key = String::from(&token.1[..index]);
+                    let value = String::from(&token.1[index + 1..]);
+
+                    if env_overrides.contains_key(&key) {
+                        env_overrides.remove(&key);
+                    }
+
+                    env_overrides.insert(key, value);
+                }
+            };
         } else {
             aliased_tokens.push(token);
+        }
+    }
+
+    let mut aliased_env_tokens = Vec::new();
+
+    for token in aliased_tokens {
+        if token.0 == TokenType::CmdArgs {
+            if token.1.starts_with("$") {
+                let var_name = &token.1[1..];
+
+                if let Some(var_value) = env_overrides.get(var_name) {
+                    aliased_env_tokens.push(Token(TokenType::CmdArgs, var_value.clone()));
+                } else {
+                    aliased_env_tokens.push(Token(TokenType::CmdArgs, String::new()));
+                }
+            } else {
+                aliased_env_tokens.push(token);
+            }
+        } else {
+            aliased_env_tokens.push(token);
         }
     }
 
@@ -505,15 +570,15 @@ pub fn handle_command(
         stdout: Redirect::Console,
     };
 
-    i = 0;
-    while i < aliased_tokens.len() {
-        let mut token = aliased_tokens.get(i).unwrap();
+    let mut i = 0;
+    while i < aliased_env_tokens.len() {
+        let mut token = aliased_env_tokens.get(i).unwrap();
 
         match token.0 {
             TokenType::CmdArgs => cmd.args.push(token.1.to_string()),
             TokenType::AppendRedirect => {
                 i += 1;
-                token = aliased_tokens.get(i).unwrap();
+                token = aliased_env_tokens.get(i).unwrap();
                 match token.0 {
                     TokenType::CmdArgs => {
                         cmd.stdout = Redirect::Append(token.1.to_string());
@@ -539,7 +604,7 @@ pub fn handle_command(
             TokenType::Semicolon => todo!(),
             TokenType::OutputRedirect => {
                 i += 1;
-                token = aliased_tokens.get(i).unwrap();
+                token = aliased_env_tokens.get(i).unwrap();
                 match token.0 {
                     TokenType::CmdArgs => {
                         if cmd.stdout != Redirect::Console {}
@@ -569,5 +634,5 @@ pub fn handle_command(
         i += 1;
     }
 
-    execute(cmd, env, aliases, current_dir)
+    execute(cmd, env_overrides, aliases, current_dir, &mut env)
 }
