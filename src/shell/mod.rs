@@ -4,7 +4,7 @@ use cmd::cmd::{CommandStruct, Redirect};
 use colored::Colorize;
 use nix::sys::signal::{SigHandler, Signal, signal};
 use std::collections::HashMap;
-use std::fs::canonicalize;
+use std::fs::{canonicalize, metadata};
 use std::io::{BufRead, BufReader, Write, stdout};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -271,9 +271,9 @@ fn execute(
         //     print!("{esc}[2J{esc}[1;1H", esc = 27 as char);
         //     0
         // }
-        "export" => {
+        "set" => {
             if args.len() < 2 {
-                println!("nsh: export: not enough arguments");
+                println!("nsh: set: not enough arguments");
                 return -1;
             }
 
@@ -301,9 +301,36 @@ fn execute(
             0
         }
         _ => {
+            let path = match program_env.get("PATH") {
+                None => {
+                    println!("nsh: PATH not set");
+                    return -1;
+                }
+                Some(path) => path.split(":").collect::<Vec<&str>>(),
+            };
+
+            let mut command_path: String = String::new();
+
+            let mut found = false;
+
+            for p in path {
+                let full_path = p.to_owned() + "/" + program;
+
+                if metadata(&full_path).is_ok() {
+                    command_path = full_path;
+                    found = true;
+                    break;
+                }
+            }
+
+            if !found {
+                println!("nsh: Unknown command: {}", program);
+                return -1;
+            }
+
             unsafe {
                 return if cmd.stdout == Redirect::Console {
-                    let status = Command::new(args[0].to_owned())
+                    let status = Command::new(command_path)
                         .args(args[1..].iter())
                         .stdin(Stdio::inherit())
                         .stdout(Stdio::inherit())
@@ -328,7 +355,7 @@ fn execute(
                         },
                     }
                 } else {
-                    let mut child = Command::new(args[0].to_owned())
+                    let mut child = Command::new(command_path)
                         .args(args[1..].iter())
                         .stdin(Stdio::inherit())
                         .stdout(Stdio::piped())
@@ -550,12 +577,39 @@ pub fn handle_command(
     for token in aliased_tokens {
         if token.0 == TokenType::CmdArgs {
             if token.1.starts_with("$") {
-                let var_name = &token.1[1..];
+                let mut var_name = &token.1[1..];
+
+                let mut ci = 0;
+
+                let mut rest: Option<String> = None;
+
+                for c in var_name.chars() {
+                    if !c.is_alphanumeric() {
+                        rest = Some(String::from(&var_name[ci..]));
+
+                        var_name = &var_name[..ci];
+
+                        break;
+                    }
+                    ci += 1;
+                }
 
                 if let Some(var_value) = env_overrides.get(var_name) {
-                    aliased_env_tokens.push(Token(TokenType::CmdArgs, var_value.clone()));
+                    aliased_env_tokens.push(Token(
+                        TokenType::CmdArgs,
+                        match rest {
+                            Some(rest) => String::from(var_value.to_owned() + &rest),
+                            None => String::from(&var_value.to_owned()),
+                        },
+                    ));
                 } else {
-                    aliased_env_tokens.push(Token(TokenType::CmdArgs, String::new()));
+                    aliased_env_tokens.push(Token(
+                        TokenType::CmdArgs,
+                        match rest {
+                            Some(rest) => rest,
+                            None => String::new(),
+                        },
+                    ));
                 }
             } else {
                 aliased_env_tokens.push(token);

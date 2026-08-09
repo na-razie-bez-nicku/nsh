@@ -28,7 +28,7 @@ fn main() {
 
     let mut last_exitcode = 0;
 
-    let mut env: HashMap<String, String> = HashMap::new();
+    let mut env: HashMap<String, String> = std::env::vars().collect();
 
     let mut buf: String = String::new();
 

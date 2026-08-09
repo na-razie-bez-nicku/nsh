@@ -50,15 +50,15 @@ Here is a list of all built-in commands:
     - `ls`
     - `ls /home/user/Projects`
     - `ls "tiny cinema"`
-- `export` - Creates or updates an environment variable for the current shell session
+- `set` - Creates or updates an environment variable for the current shell session
   - Examples:
-    - `export hi "echo Hello"`
-    - `export hi`
-    - `export api_key "XXXXXXXXXXXXX.XXXX.X.XXXXXX"`
+    - `set hi "echo Hello"`
+    - `set hi`
+    - `set api_key "XXXXXXXXXXXXX.XXXX.X.XXXXXX"`
 - `unset` - Removes an environment variable from the current session (by name)
   - Examples:
     - `unset hi`
     - `unset api_key`
 
 > [!NOTE]
-> Of course, it can also run programs from PATH and via a given path like `/bin/fish` or `./program` (at the moment PATH is system-wide, meaning you can't change PATH using `export`)
+> Of course, it can also run programs from PATH and via a given path like `/bin/fish` or `./program`
