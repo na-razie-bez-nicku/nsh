@@ -14,13 +14,21 @@
 - Cargo
 - Git
 
-Install the latest version directly from GitHub:
+Clone the latest version directly from GitHub and compile it:
 
 ```sh
-cargo install --git https://github.com/na-razie-bez-nicku/nsh
+git clone https://github.com/na-razie-bez-nicku/nsh
+cd nsh
+cargo build
 ```
 
-After installation, run:
+Now copy it to `/usr/bin`:
+
+```sh
+sudo cp target/debug/nsh /usr/bin/nsh
+```
+
+After that, run:
 
 ```sh
 nsh
